@@ -1,0 +1,66 @@
+
+12:12:41.334 [DEMO] === Подготовка: цена 450000 через sync, как после ЛР4 ===
+12:12:41.368 [DEMO]    PUT price=450000 mode=sync -> SUCCESS, v2
+12:12:41.401 [DEMO]    primary: 450000, v2 | replica: 450000, v2
+
+12:12:41.401 [DEMO] === Эксперимент 1. Нормальная работа ===
+12:12:41.428 [DEMO]    GET primary/health (таймаут 1 с): ok, versions={'1': 2}, ответ за 27 мс
+12:12:41.444 [DEMO]    GET replica/health (таймаут 1 с): ok, versions={'1': 2}, ответ за 16 мс
+12:12:41.478 [DEMO]    POST /orders -> {'order_id': 101, 'catalog_source': 'primary', 'catalog_version': 2}
+12:12:41.478 [DEMO]       цена 450000, fallback=False, заказ создан за 29 мс
+12:12:41.478 [DEMO]    OK   товар прочитан из primary, v2
+
+12:12:41.478 [DEMO] === Эксперимент 2. Остановка primary ===
+12:12:41.487 [DEMO]    процесс primary (pid 16288) убит
+12:12:42.504 [DEMO]    GET primary/health (таймаут 1 с): нет соединения за 1.0 с
+12:12:42.509 [DEMO]    GET replica/health (таймаут 1 с): ok, versions={'1': 2}, ответ за 6 мс
+12:12:43.534 [DEMO]    POST /orders -> {'order_id': 102, 'catalog_source': 'replica', 'catalog_version': 2}
+12:12:43.535 [DEMO]       ошибка primary: не удалось подключиться за 1.0 с (connect_timeout)
+12:12:43.535 [DEMO]       цена 450000, fallback=True, заказ создан за 1019 мс
+12:12:43.535 [DEMO]    OK   primary не ответил, заказ прочитал реплику, v2
+
+12:12:43.535 [DEMO] === Эксперимент 3. Восстановление primary ===
+12:12:43.559 [DEMO]    процесс primary запущен заново (pid 15792)
+12:12:45.800 [DEMO]    GET primary/health (таймаут 1 с): ok, versions={'1': 2}, ответ за 18 мс
+12:12:45.815 [DEMO]    GET replica/health (таймаут 1 с): ok, versions={'1': 2}, ответ за 15 мс
+12:12:45.825 [DEMO]    POST /orders -> {'order_id': 103, 'catalog_source': 'primary', 'catalog_version': 2}
+12:12:45.825 [DEMO]       цена 450000, fallback=False, заказ создан за 5 мс
+12:12:45.825 [DEMO]    OK   заказ снова читает primary, v2 (данные пережили перезапуск)
+
+12:12:45.825 [DEMO] === Эксперимент 4. Медленный primary (задержка 3 с, таймаут заказа 1 с) ===
+12:12:45.832 [DEMO]    POST primary/admin/delay {"seconds": 3}
+12:12:46.857 [DEMO]    POST /orders -> {'order_id': 104, 'catalog_source': 'replica', 'catalog_version': 2}
+12:12:46.857 [DEMO]       ошибка primary: подключился, но ответа нет за 1.0 с (read_timeout)
+12:12:46.857 [DEMO]       цена 450000, fallback=True, заказ создан за 1019 мс
+12:12:46.858 [DEMO]    OK   заказ ушёл на реплику по таймауту
+12:12:46.858 [DEMO]    проверяю, жив ли primary: GET /health с таймаутом 5 с ...
+12:12:49.864 [DEMO]    primary/health: ok, versions={'1': 2}, ответ за 3007 мс, uptime 5.0 с
+12:12:49.864 [DEMO]    OK   primary жив и отвечает, просто медленно -> подозрение было ложным
+12:12:49.870 [DEMO]    задержка primary снята
+
+12:12:49.870 [DEMO] === Эксперимент 5. Отстающая реплика (async, задержка 5 с) ===
+12:12:49.889 [DEMO]    PUT price=400000 mode=async -> SUCCESS, primary v3
+12:12:49.901 [DEMO]    процесс primary (pid 15792) убит
+12:12:49.901 [DEMO]    primary остановлен через 0.03 с после PUT, до отправки на реплику
+12:12:49.906 [DEMO]    replica: 450000, v2
+12:12:50.931 [DEMO]    POST /orders -> {'order_id': 105, 'catalog_source': 'replica', 'catalog_version': 2}
+12:12:50.931 [DEMO]       ошибка primary: не удалось подключиться за 1.0 с (connect_timeout)
+12:12:50.931 [DEMO]       цена 450000, fallback=True, заказ создан за 1019 мс
+12:12:50.931 [DEMO]    OK   заказ получил с реплики СТАРУЮ цену 450000 (v2), хотя primary успел записать 400000
+
+12:12:50.931 [DEMO] === После эксперимента 5: primary перезапущен ===
+12:12:50.963 [DEMO]    процесс primary запущен заново (pid 5848)
+12:12:54.118 [DEMO]    replica после перезапуска primary: 400000, v3
+12:12:54.130 [DEMO]    POST /orders -> {'order_id': 106, 'catalog_source': 'primary', 'catalog_version': 3}
+12:12:54.130 [DEMO]       цена 400000, fallback=False, заказ создан за 6 мс
+12:12:54.130 [DEMO]    OK   primary вернулся с 400000, v3
+
+Итоговая таблица:
+  Эксперимент                | Primary       | Источник | order_id  | версия | цена    | время   | Результат
+  ------------------------------------------------------------------------------------------------------------
+  1. Нормальная работа       | работает      | primary  | 101       | v2     | 450000  | 29 мс   | текущие данные
+  2. Остановка primary       | нет ответа    | replica  | 102       | v2     | 450000  | 1019 мс | работа продолжается
+  3. Primary восстановлен    | работает      | primary  | 103       | v2     | 450000  | 5 мс    | возврат к primary
+  4. Медленный primary       | задержка 3 с  | replica  | 104       | v2     | 450000  | 1019 мс | ложное подозрение
+  5. Отставание реплики      | остановлен    | replica  | 105       | v2     | 450000  | 1019 мс | старая цена
+
