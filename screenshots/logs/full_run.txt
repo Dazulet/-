@@ -1,0 +1,92 @@
+Сервисы: primary http://127.0.0.1:5001, replica http://127.0.0.1:5002, orders http://127.0.0.1:5003
+   GET http://127.0.0.1:5001/ -> {'service': 'catalog', 'role': 'primary', 'port': 5001, 'versions': {'1': 1}, 'replica_url': 'http://127.0.0.1:5002', 'replication_delay': 5.0}
+   GET http://127.0.0.1:5002/ -> {'service': 'catalog', 'role': 'replica', 'port': 5002, 'versions': {'1': 1}}
+   GET http://127.0.0.1:5003/ -> {'service': 'orders', 'port': 5003, 'catalogs': {'primary': 'http://127.0.0.1:5001', 'replica': 'http://127.0.0.1:5002'}, 'orders': 0}
+
+=== Эксперимент 1. Асинхронная репликация (задержка 5 с) ===
+           Шаг 1. Перед обновлением
+              Catalog Primary : Ноутбук, цена 500000, stock 10, v1
+              Catalog Replica : Ноутбук, цена 500000, stock 10, v1
+              Заказ #1 (catalog_source=replica): цена 500000, stock 10, v1
+              OK   primary и replica совпадают (цена 500000, v1)
+
+[+ 0.01 с] Шаг 2. PUT /products/1 price=450000 mode=async -> HTTP 200 SUCCESS за 5.4 мс
+[+ 0.01 с]    OK   primary вернул SUCCESS, не дожидаясь реплики
+[+ 0.01 с] Шаг 3. Сразу после асинхронного PUT
+[+ 0.03 с]    Catalog Primary : Ноутбук, цена 450000, stock 10, v2
+[+ 0.03 с]    Catalog Replica : Ноутбук, цена 500000, stock 10, v1
+[+ 0.04 с]    Заказ #2 (catalog_source=replica): цена 500000, stock 10, v1
+[+ 0.04 с]    OK   primary уже новая: 450000, v2
+[+ 0.04 с]    OK   replica ещё старая: 500000, v1 -> устаревшее чтение (stale read)
+[+ 0.04 с]    OK   заказ через replica получил СТАРУЮ цену 500000
+[+ 0.04 с] Шаг 4. Жду 5.5 с, пока primary отправит v2 на реплику...
+[+ 5.50 с] Шаг 5. Через 5 с повторяю чтение и заказ
+[+ 5.51 с]    Catalog Primary : Ноутбук, цена 450000, stock 10, v2
+[+ 5.51 с]    Catalog Replica : Ноутбук, цена 450000, stock 10, v2
+[+ 5.52 с]    Заказ #3 (catalog_source=replica): цена 450000, stock 10, v2
+[+ 5.52 с]    OK   replica догнала primary: 450000, v2
+[+ 5.52 с]    OK   заказ через replica получил НОВУЮ цену 450000
+
+Итог эксперимента 1:
+  Время                      | Catalog Primary  | Catalog Replica  | Order видит
+  ------------------------------------------------------------------------------------
+  Перед обновлением          | 500000, v1       | 500000, v1       | 500000
+  Сразу после async PUT      | 450000, v2       | 500000, v1       | 500000
+  Через 5 с                  | 450000, v2       | 450000, v2       | 450000
+
+=== Журнал сервисов (logs/*.log) ===
+12:01:55.477 [PRIMARY] GET товар 1 -> price=500000, stock=10, v1
+12:01:55.502 [REPLICA] GET товар 1 -> price=500000, stock=10, v1
+12:01:55.513 [REPLICA] GET товар 1 -> price=500000, stock=10, v1
+12:01:55.514 [ORDERS] Заказ #1: товар 1 прочитан из replica -> price=500000, stock=10, v1
+12:01:55.520 [PRIMARY] PUT товар 1 {'price': 450000}, режим async -> сохранено у себя: price=450000, stock=10, v2
+12:01:55.520 [PRIMARY] ASYNC: отвечаю SUCCESS сразу, v2 уйдёт на реплику через 5 с
+12:01:55.525 [PRIMARY] GET товар 1 -> price=450000, stock=10, v2
+12:01:55.548 [REPLICA] GET товар 1 -> price=500000, stock=10, v1
+12:01:55.557 [REPLICA] GET товар 1 -> price=500000, stock=10, v1
+12:01:55.559 [ORDERS] Заказ #2: товар 1 прочитан из replica -> price=500000, stock=10, v1
+12:02:00.522 [PRIMARY] ASYNC: прошло 5 с, отправляю v2 на реплику (попытка 1)
+12:02:00.554 [REPLICA] REPLICATE: применил товар 1: было price=500000, stock=10, v1 -> стало price=450000, stock=10, v2; отправляю ACK
+12:02:00.555 [PRIMARY] ASYNC: реплика подтвердила v2: {'status': 'ACK', 'applied': True, 'id': 1, 'version': 2}
+12:02:01.020 [PRIMARY] GET товар 1 -> price=450000, stock=10, v2
+12:02:01.025 [REPLICA] GET товар 1 -> price=450000, stock=10, v2
+12:02:01.035 [REPLICA] GET товар 1 -> price=450000, stock=10, v2
+12:02:01.037 [ORDERS] Заказ #3: товар 1 прочитан из replica -> price=450000, stock=10, v2
+
+=== Эксперимент 2. Синхронная репликация ===
+           Шаг 0. Перед обновлением
+              Catalog Primary : Ноутбук, цена 450000, stock 10, v2
+              Catalog Replica : Ноутбук, цена 450000, stock 10, v2
+
+[+ 0.01 с] Шаг 1. PUT /products/1 stock=5 mode=sync -> HTTP 200 SUCCESS за 12.0 мс
+[+ 0.01 с]    ACK от реплики в ответе primary: {'status': 'ACK', 'applied': True, 'id': 1, 'version': 3}
+[+ 0.01 с]    OK   SUCCESS пришёл вместе с ACK реплики
+[+ 0.01 с] Шаг 2. Сразу после SUCCESS читаю оба каталога
+[+ 0.04 с]    Catalog Primary : Ноутбук, цена 450000, stock 5, v3
+[+ 0.04 с]    Catalog Replica : Ноутбук, цена 450000, stock 5, v3
+[+ 0.04 с]    OK   primary: stock 5, v3
+[+ 0.04 с]    OK   replica: stock 5, v3 — без всякого ожидания
+[+ 0.04 с] Шаг 3. Заказ через replica
+[+ 0.06 с]    Заказ #4 (catalog_source=replica): цена 450000, stock 5, v3
+[+ 0.06 с]    OK   служба заказов получила stock 5 и v3
+
+Итог эксперимента 2:
+  Узел                     | После SUCCESS
+  --------------------------------------------------
+  Catalog Primary          | stock 5, version 3
+  Catalog Replica          | stock 5, version 3
+  Order Service            | stock 5, version 3
+
+=== Журнал сервисов (logs/*.log) ===
+12:02:01.365 [PRIMARY] GET товар 1 -> price=450000, stock=10, v2
+12:02:01.382 [REPLICA] GET товар 1 -> price=450000, stock=10, v2
+12:02:01.389 [PRIMARY] PUT товар 1 {'stock': 5}, режим sync -> сохранено у себя: price=450000, stock=5, v3
+12:02:01.389 [PRIMARY] SYNC: отправляю v3 на реплику и жду ACK...
+12:02:01.393 [REPLICA] REPLICATE: применил товар 1: было price=450000, stock=10, v2 -> стало price=450000, stock=5, v3; отправляю ACK
+12:02:01.394 [PRIMARY] SYNC: получен ACK v3 за 5.2 мс -> отвечаю SUCCESS
+12:02:01.402 [PRIMARY] GET товар 1 -> price=450000, stock=5, v3
+12:02:01.427 [REPLICA] GET товар 1 -> price=450000, stock=5, v3
+12:02:01.436 [REPLICA] GET товар 1 -> price=450000, stock=5, v3
+12:02:01.437 [ORDERS] Заказ #4: товар 1 прочитан из replica -> price=450000, stock=5, v3
+
+Все ожидаемые результаты подтверждены.

@@ -1,0 +1,15 @@
+> python catalog_service.py --role primary --port 5001 --replica-url http://127.0.0.1:5002
+12:01:55.186 [PRIMARY] Основной каталог запущен на 127.0.0.1:5001, реплика http://127.0.0.1:5002, задержка async 5 с
+12:01:55.186 [PRIMARY] Начальные данные: {'id': 1, 'name': 'Ноутбук', 'price': 500000, 'stock': 10, 'version': 1}
+
+> python catalog_service.py --role replica --port 5002
+12:01:55.252 [REPLICA] Реплика каталога запущена на 127.0.0.1:5002 (только чтение + /replicate)
+12:01:55.252 [REPLICA] Начальные данные: {'id': 1, 'name': 'Ноутбук', 'price': 500000, 'stock': 10, 'version': 1}
+
+> python orders_service.py --port 5003
+12:01:55.235 [ORDERS] Служба заказов запущена на 127.0.0.1:5003, primary http://127.0.0.1:5001, replica http://127.0.0.1:5002
+
+Сервисы: primary http://127.0.0.1:5001, replica http://127.0.0.1:5002, orders http://127.0.0.1:5003
+   GET http://127.0.0.1:5001/ -> {'service': 'catalog', 'role': 'primary', 'port': 5001, 'versions': {'1': 1}, 'replica_url': 'http://127.0.0.1:5002', 'replication_delay': 5.0}
+   GET http://127.0.0.1:5002/ -> {'service': 'catalog', 'role': 'replica', 'port': 5002, 'versions': {'1': 1}}
+   GET http://127.0.0.1:5003/ -> {'service': 'orders', 'port': 5003, 'catalogs': {'primary': 'http://127.0.0.1:5001', 'replica': 'http://127.0.0.1:5002'}, 'orders': 0}
