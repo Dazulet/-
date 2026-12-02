@@ -1,0 +1,158 @@
+
+15:26:25.212 [DEMO] === Три сервиса ===
+15:26:25.217 [DEMO]    http://127.0.0.1:5001/health -> ok, роль participant
+15:26:25.221 [DEMO]    http://127.0.0.1:5003/health -> ok, роль coordinator
+15:26:25.236 [DEMO]    http://127.0.0.1:5004/health -> ok, роль participant
+
+15:26:25.253 [DEMO] === Сценарий 1. Успешный заказ: product=1, quantity=2, amount=20000 ===
+15:26:25.283 [DEMO]    до заказа: catalog stock=10 reserved=0 | payment balance=50000 reserved=0
+15:26:25.393 [DEMO]    после PREPARE, до решения: заказ 1, tx1, статус NEW, голоса catalog=YES, payment=YES
+15:26:25.423 [DEMO]    между фазами: catalog stock=10 reserved=2 | payment balance=50000 reserved=20000
+15:26:26.919 [DEMO]    ответ Order: HTTP 201, tx1, решение COMMIT, статус COMMITTED
+15:26:26.919 [DEMO]       catalog: голос YES, ответ на COMMIT: ACK
+15:26:26.919 [DEMO]       payment: голос YES, ответ на COMMIT: ACK
+15:26:26.964 [DEMO]    после решения: catalog stock=8 reserved=0 | payment balance=30000 reserved=0
+15:26:26.964 [DEMO]    OK   голоса catalog=YES, payment=YES
+15:26:26.964 [DEMO]    OK   координатор выбрал COMMIT, заказ COMMITTED
+15:26:26.964 [DEMO]    OK   во время PREPARE stock и balance не изменились (10, 50000)
+15:26:26.964 [DEMO]    OK   после решения stock 10 -> 8, balance 50000 -> 30000
+15:26:26.964 [DEMO]    OK   резервов не осталось
+
+15:26:26.964 [DEMO] === Сценарий 2. Нет товара: product=1, quantity=20, amount=20000 ===
+15:26:26.995 [DEMO]    до заказа: catalog stock=8 reserved=0 | payment balance=30000 reserved=0
+15:26:27.075 [DEMO]    после PREPARE, до решения: заказ 2, tx2, статус NEW, голоса catalog=NO, payment=YES
+15:26:27.106 [DEMO]    между фазами: catalog stock=8 reserved=0 | payment balance=30000 reserved=20000
+15:26:28.574 [DEMO]    ответ Order: HTTP 409, tx2, решение ABORT, статус ABORTED
+15:26:28.575 [DEMO]       catalog: голос NO (нужно 20, доступно 8), ответ на ABORT: ACK
+15:26:28.575 [DEMO]       payment: голос YES, ответ на ABORT: ACK
+15:26:28.615 [DEMO]    после решения: catalog stock=8 reserved=0 | payment balance=30000 reserved=0
+15:26:28.615 [DEMO]    OK   голоса catalog=NO, payment=YES
+15:26:28.615 [DEMO]    OK   координатор выбрал ABORT, заказ ABORTED
+15:26:28.615 [DEMO]    OK   во время PREPARE stock и balance не изменились (8, 30000)
+15:26:28.615 [DEMO]    OK   после решения stock 8 -> 8, balance 30000 -> 30000
+15:26:28.615 [DEMO]    OK   резервов не осталось
+
+15:26:28.615 [DEMO] === Сценарий 3. Нет денег: product=1, quantity=2, amount=60000 ===
+15:26:28.647 [DEMO]    до заказа: catalog stock=8 reserved=0 | payment balance=30000 reserved=0
+15:26:28.756 [DEMO]    после PREPARE, до решения: заказ 3, tx3, статус NEW, голоса catalog=YES, payment=NO
+15:26:28.788 [DEMO]    между фазами: catalog stock=8 reserved=2 | payment balance=30000 reserved=0
+15:26:30.247 [DEMO]    ответ Order: HTTP 409, tx3, решение ABORT, статус ABORTED
+15:26:30.247 [DEMO]       catalog: голос YES, ответ на ABORT: ACK
+15:26:30.247 [DEMO]       payment: голос NO (нужно 60000, доступно 30000), ответ на ABORT: ACK
+15:26:30.287 [DEMO]    после решения: catalog stock=8 reserved=0 | payment balance=30000 reserved=0
+15:26:30.287 [DEMO]    OK   голоса catalog=YES, payment=NO
+15:26:30.287 [DEMO]    OK   координатор выбрал ABORT, заказ ABORTED
+15:26:30.287 [DEMO]    OK   во время PREPARE stock и balance не изменились (8, 30000)
+15:26:30.287 [DEMO]    OK   после решения stock 8 -> 8, balance 30000 -> 30000
+15:26:30.288 [DEMO]    OK   резервов не осталось
+
+Итоговая таблица:
+  Сценарий           | tx   | Catalog | Payment | Order  | Статус    | Между фазами (резервы)               | stock    | balance
+  ------------------------------------------------------------------------------------------------------------------------------------
+  Успешный заказ     | tx1  | YES     | YES     | COMMIT | COMMITTED | stock 10/res 2, bal 50000/res 20000  | 10 -> 8  | 50000 -> 30000
+  Нет товара         | tx2  | NO      | YES     | ABORT  | ABORTED   | stock 8/res 0, bal 30000/res 20000   | 8 -> 8   | 30000 -> 30000
+  Нет денег          | tx3  | YES     | NO      | ABORT  | ABORTED   | stock 8/res 2, bal 30000/res 0       | 8 -> 8   | 30000 -> 30000
+
+Сводный журнал (DEMO + logs/catalog.log, payment.log, orders.log):
+15:26:24.709 [CATALOG] Catalog (участник 1) запущен на 127.0.0.1:5001, товар: {'id': 1, 'name': 'Клавиатура', 'price': 10000, 'stock': 10}
+15:26:24.747 [PAYMENT] Payment (участник 2) запущен на 127.0.0.1:5004, счёт: {'user_id': 1, 'balance': 50000}
+15:26:24.947 [ORDERS] Order (координатор) запущен на 127.0.0.1:5003, catalog http://127.0.0.1:5001, payment http://127.0.0.1:5004, пауза перед фазой 2 1.5 с
+15:26:25.212 [DEMO] === Три сервиса ===
+15:26:25.217 [DEMO]    http://127.0.0.1:5001/health -> ok, роль participant
+15:26:25.221 [DEMO]    http://127.0.0.1:5003/health -> ok, роль coordinator
+15:26:25.236 [DEMO]    http://127.0.0.1:5004/health -> ok, роль participant
+15:26:25.253 [DEMO] === Сценарий 1. Успешный заказ: product=1, quantity=2, amount=20000 ===
+15:26:25.283 [DEMO]    до заказа: catalog stock=10 reserved=0 | payment balance=50000 reserved=0
+15:26:25.314 [ORDERS] tx1 заказ 1 создан со статусом NEW: product=1 quantity=2 user=1 amount=20000
+15:26:25.315 [ORDERS] tx1 === Фаза 1: PREPARE ===
+15:26:25.315 [ORDERS] tx1 -> catalog: PREPARE {'product_id': 1, 'quantity': 2}
+15:26:25.345 [CATALOG] tx1 PREPARE product=1 quantity=2 -> YES, резерв 2 шт. (stock=10 не меняется, reserved=2, available=8)
+15:26:25.346 [ORDERS] tx1 <- catalog: YES
+15:26:25.346 [ORDERS] tx1 -> payment: PREPARE {'user_id': 1, 'amount': 20000}
+15:26:25.361 [PAYMENT] tx1 PREPARE user=1 amount=20000 -> YES, резерв 20000 (balance=50000 не меняется, reserved=20000, available=30000)
+15:26:25.362 [ORDERS] tx1 <- payment: YES
+15:26:25.363 [ORDERS] tx1 голоса: catalog=YES, payment=YES -> решение COMMIT
+15:26:25.363 [ORDERS] tx1 пауза 1.5 с перед фазой 2 (резервы держатся, данные ещё не изменены)
+15:26:25.393 [DEMO]    после PREPARE, до решения: заказ 1, tx1, статус NEW, голоса catalog=YES, payment=YES
+15:26:25.423 [DEMO]    между фазами: catalog stock=10 reserved=2 | payment balance=50000 reserved=20000
+15:26:26.863 [ORDERS] tx1 === Фаза 2: COMMIT ===
+15:26:26.863 [ORDERS] tx1 -> catalog: COMMIT
+15:26:26.886 [CATALOG] tx1 COMMIT -> резерв применён: stock 10 -> 8, reserved=0 -> ACK
+15:26:26.888 [ORDERS] tx1 <- catalog: ACK
+15:26:26.888 [ORDERS] tx1 -> payment: COMMIT
+15:26:26.916 [PAYMENT] tx1 COMMIT -> резерв применён: balance 50000 -> 30000, reserved=0 -> ACK
+15:26:26.917 [ORDERS] tx1 <- payment: ACK
+15:26:26.918 [ORDERS] tx1 заказ 1: NEW -> COMMITTED
+15:26:26.919 [DEMO]    ответ Order: HTTP 201, tx1, решение COMMIT, статус COMMITTED
+15:26:26.919 [DEMO]       catalog: голос YES, ответ на COMMIT: ACK
+15:26:26.919 [DEMO]       payment: голос YES, ответ на COMMIT: ACK
+15:26:26.964 [DEMO]    после решения: catalog stock=8 reserved=0 | payment balance=30000 reserved=0
+15:26:26.964 [DEMO]    OK   голоса catalog=YES, payment=YES
+15:26:26.964 [DEMO]    OK   координатор выбрал COMMIT, заказ COMMITTED
+15:26:26.964 [DEMO]    OK   во время PREPARE stock и balance не изменились (10, 50000)
+15:26:26.964 [DEMO]    OK   после решения stock 10 -> 8, balance 50000 -> 30000
+15:26:26.964 [DEMO]    OK   резервов не осталось
+15:26:26.964 [DEMO] === Сценарий 2. Нет товара: product=1, quantity=20, amount=20000 ===
+15:26:26.995 [DEMO]    до заказа: catalog stock=8 reserved=0 | payment balance=30000 reserved=0
+15:26:27.000 [ORDERS] tx2 заказ 2 создан со статусом NEW: product=1 quantity=20 user=1 amount=20000
+15:26:27.000 [ORDERS] tx2 === Фаза 1: PREPARE ===
+15:26:27.000 [ORDERS] tx2 -> catalog: PREPARE {'product_id': 1, 'quantity': 20}
+15:26:27.026 [CATALOG] tx2 PREPARE product=1 quantity=20 -> NO (нужно 20, доступно 8)
+15:26:27.027 [ORDERS] tx2 <- catalog: NO (нужно 20, доступно 8)
+15:26:27.027 [ORDERS] tx2 -> payment: PREPARE {'user_id': 1, 'amount': 20000}
+15:26:27.042 [PAYMENT] tx2 PREPARE user=1 amount=20000 -> YES, резерв 20000 (balance=30000 не меняется, reserved=20000, available=10000)
+15:26:27.043 [ORDERS] tx2 <- payment: YES
+15:26:27.043 [ORDERS] tx2 голоса: catalog=NO, payment=YES -> решение ABORT
+15:26:27.043 [ORDERS] tx2 пауза 1.5 с перед фазой 2 (резервы держатся, данные ещё не изменены)
+15:26:27.075 [DEMO]    после PREPARE, до решения: заказ 2, tx2, статус NEW, голоса catalog=NO, payment=YES
+15:26:27.106 [DEMO]    между фазами: catalog stock=8 reserved=0 | payment balance=30000 reserved=20000
+15:26:28.543 [ORDERS] tx2 === Фаза 2: ABORT ===
+15:26:28.544 [ORDERS] tx2 -> catalog: ABORT
+15:26:28.566 [CATALOG] tx2 ABORT -> резерва не было, снимать нечего -> ACK
+15:26:28.568 [ORDERS] tx2 <- catalog: ACK
+15:26:28.568 [ORDERS] tx2 -> payment: ABORT
+15:26:28.571 [PAYMENT] tx2 ABORT -> резерв 20000 снят: balance=30000, reserved=0, available=30000 -> ACK
+15:26:28.572 [ORDERS] tx2 <- payment: ACK
+15:26:28.573 [ORDERS] tx2 заказ 2: NEW -> ABORTED
+15:26:28.574 [DEMO]    ответ Order: HTTP 409, tx2, решение ABORT, статус ABORTED
+15:26:28.575 [DEMO]       catalog: голос NO (нужно 20, доступно 8), ответ на ABORT: ACK
+15:26:28.575 [DEMO]       payment: голос YES, ответ на ABORT: ACK
+15:26:28.615 [DEMO]    после решения: catalog stock=8 reserved=0 | payment balance=30000 reserved=0
+15:26:28.615 [DEMO]    OK   голоса catalog=NO, payment=YES
+15:26:28.615 [DEMO]    OK   координатор выбрал ABORT, заказ ABORTED
+15:26:28.615 [DEMO]    OK   во время PREPARE stock и balance не изменились (8, 30000)
+15:26:28.615 [DEMO]    OK   после решения stock 8 -> 8, balance 30000 -> 30000
+15:26:28.615 [DEMO]    OK   резервов не осталось
+15:26:28.615 [DEMO] === Сценарий 3. Нет денег: product=1, quantity=2, amount=60000 ===
+15:26:28.647 [DEMO]    до заказа: catalog stock=8 reserved=0 | payment balance=30000 reserved=0
+15:26:28.677 [ORDERS] tx3 заказ 3 создан со статусом NEW: product=1 quantity=2 user=1 amount=60000
+15:26:28.677 [ORDERS] tx3 === Фаза 1: PREPARE ===
+15:26:28.677 [ORDERS] tx3 -> catalog: PREPARE {'product_id': 1, 'quantity': 2}
+15:26:28.692 [CATALOG] tx3 PREPARE product=1 quantity=2 -> YES, резерв 2 шт. (stock=8 не меняется, reserved=2, available=6)
+15:26:28.693 [ORDERS] tx3 <- catalog: YES
+15:26:28.693 [ORDERS] tx3 -> payment: PREPARE {'user_id': 1, 'amount': 60000}
+15:26:28.708 [PAYMENT] tx3 PREPARE user=1 amount=60000 -> NO (нужно 60000, доступно 30000)
+15:26:28.709 [ORDERS] tx3 <- payment: NO (нужно 60000, доступно 30000)
+15:26:28.709 [ORDERS] tx3 голоса: catalog=YES, payment=NO -> решение ABORT
+15:26:28.709 [ORDERS] tx3 пауза 1.5 с перед фазой 2 (резервы держатся, данные ещё не изменены)
+15:26:28.756 [DEMO]    после PREPARE, до решения: заказ 3, tx3, статус NEW, голоса catalog=YES, payment=NO
+15:26:28.788 [DEMO]    между фазами: catalog stock=8 reserved=2 | payment balance=30000 reserved=0
+15:26:30.210 [ORDERS] tx3 === Фаза 2: ABORT ===
+15:26:30.210 [ORDERS] tx3 -> catalog: ABORT
+15:26:30.238 [CATALOG] tx3 ABORT -> резерв 2 шт. снят: stock=8, reserved=0, available=8 -> ACK
+15:26:30.239 [ORDERS] tx3 <- catalog: ACK
+15:26:30.240 [ORDERS] tx3 -> payment: ABORT
+15:26:30.243 [PAYMENT] tx3 ABORT -> резерва не было, снимать нечего -> ACK
+15:26:30.245 [ORDERS] tx3 <- payment: ACK
+15:26:30.245 [ORDERS] tx3 заказ 3: NEW -> ABORTED
+15:26:30.247 [DEMO]    ответ Order: HTTP 409, tx3, решение ABORT, статус ABORTED
+15:26:30.247 [DEMO]       catalog: голос YES, ответ на ABORT: ACK
+15:26:30.247 [DEMO]       payment: голос NO (нужно 60000, доступно 30000), ответ на ABORT: ACK
+15:26:30.287 [DEMO]    после решения: catalog stock=8 reserved=0 | payment balance=30000 reserved=0
+15:26:30.287 [DEMO]    OK   голоса catalog=YES, payment=NO
+15:26:30.287 [DEMO]    OK   координатор выбрал ABORT, заказ ABORTED
+15:26:30.287 [DEMO]    OK   во время PREPARE stock и balance не изменились (8, 30000)
+15:26:30.287 [DEMO]    OK   после решения stock 8 -> 8, balance 30000 -> 30000
+15:26:30.288 [DEMO]    OK   резервов не осталось
+
+Все ожидаемые результаты подтверждены.

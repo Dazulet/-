@@ -1,0 +1,55 @@
+
+15:26:25.212 [DEMO] === Три сервиса ===
+15:26:25.217 [DEMO]    http://127.0.0.1:5001/health -> ok, роль participant
+15:26:25.221 [DEMO]    http://127.0.0.1:5003/health -> ok, роль coordinator
+15:26:25.236 [DEMO]    http://127.0.0.1:5004/health -> ok, роль participant
+
+15:26:25.253 [DEMO] === Сценарий 1. Успешный заказ: product=1, quantity=2, amount=20000 ===
+15:26:25.283 [DEMO]    до заказа: catalog stock=10 reserved=0 | payment balance=50000 reserved=0
+15:26:25.393 [DEMO]    после PREPARE, до решения: заказ 1, tx1, статус NEW, голоса catalog=YES, payment=YES
+15:26:25.423 [DEMO]    между фазами: catalog stock=10 reserved=2 | payment balance=50000 reserved=20000
+15:26:26.919 [DEMO]    ответ Order: HTTP 201, tx1, решение COMMIT, статус COMMITTED
+15:26:26.919 [DEMO]       catalog: голос YES, ответ на COMMIT: ACK
+15:26:26.919 [DEMO]       payment: голос YES, ответ на COMMIT: ACK
+15:26:26.964 [DEMO]    после решения: catalog stock=8 reserved=0 | payment balance=30000 reserved=0
+15:26:26.964 [DEMO]    OK   голоса catalog=YES, payment=YES
+15:26:26.964 [DEMO]    OK   координатор выбрал COMMIT, заказ COMMITTED
+15:26:26.964 [DEMO]    OK   во время PREPARE stock и balance не изменились (10, 50000)
+15:26:26.964 [DEMO]    OK   после решения stock 10 -> 8, balance 50000 -> 30000
+15:26:26.964 [DEMO]    OK   резервов не осталось
+
+15:26:26.964 [DEMO] === Сценарий 2. Нет товара: product=1, quantity=20, amount=20000 ===
+15:26:26.995 [DEMO]    до заказа: catalog stock=8 reserved=0 | payment balance=30000 reserved=0
+15:26:27.075 [DEMO]    после PREPARE, до решения: заказ 2, tx2, статус NEW, голоса catalog=NO, payment=YES
+15:26:27.106 [DEMO]    между фазами: catalog stock=8 reserved=0 | payment balance=30000 reserved=20000
+15:26:28.574 [DEMO]    ответ Order: HTTP 409, tx2, решение ABORT, статус ABORTED
+15:26:28.575 [DEMO]       catalog: голос NO (нужно 20, доступно 8), ответ на ABORT: ACK
+15:26:28.575 [DEMO]       payment: голос YES, ответ на ABORT: ACK
+15:26:28.615 [DEMO]    после решения: catalog stock=8 reserved=0 | payment balance=30000 reserved=0
+15:26:28.615 [DEMO]    OK   голоса catalog=NO, payment=YES
+15:26:28.615 [DEMO]    OK   координатор выбрал ABORT, заказ ABORTED
+15:26:28.615 [DEMO]    OK   во время PREPARE stock и balance не изменились (8, 30000)
+15:26:28.615 [DEMO]    OK   после решения stock 8 -> 8, balance 30000 -> 30000
+15:26:28.615 [DEMO]    OK   резервов не осталось
+
+15:26:28.615 [DEMO] === Сценарий 3. Нет денег: product=1, quantity=2, amount=60000 ===
+15:26:28.647 [DEMO]    до заказа: catalog stock=8 reserved=0 | payment balance=30000 reserved=0
+15:26:28.756 [DEMO]    после PREPARE, до решения: заказ 3, tx3, статус NEW, голоса catalog=YES, payment=NO
+15:26:28.788 [DEMO]    между фазами: catalog stock=8 reserved=2 | payment balance=30000 reserved=0
+15:26:30.247 [DEMO]    ответ Order: HTTP 409, tx3, решение ABORT, статус ABORTED
+15:26:30.247 [DEMO]       catalog: голос YES, ответ на ABORT: ACK
+15:26:30.247 [DEMO]       payment: голос NO (нужно 60000, доступно 30000), ответ на ABORT: ACK
+15:26:30.287 [DEMO]    после решения: catalog stock=8 reserved=0 | payment balance=30000 reserved=0
+15:26:30.287 [DEMO]    OK   голоса catalog=YES, payment=NO
+15:26:30.287 [DEMO]    OK   координатор выбрал ABORT, заказ ABORTED
+15:26:30.287 [DEMO]    OK   во время PREPARE stock и balance не изменились (8, 30000)
+15:26:30.287 [DEMO]    OK   после решения stock 8 -> 8, balance 30000 -> 30000
+15:26:30.288 [DEMO]    OK   резервов не осталось
+
+Итоговая таблица:
+  Сценарий           | tx   | Catalog | Payment | Order  | Статус    | Между фазами (резервы)               | stock    | balance
+  ------------------------------------------------------------------------------------------------------------------------------------
+  Успешный заказ     | tx1  | YES     | YES     | COMMIT | COMMITTED | stock 10/res 2, bal 50000/res 20000  | 10 -> 8  | 50000 -> 30000
+  Нет товара         | tx2  | NO      | YES     | ABORT  | ABORTED   | stock 8/res 0, bal 30000/res 20000   | 8 -> 8   | 30000 -> 30000
+  Нет денег          | tx3  | YES     | NO      | ABORT  | ABORTED   | stock 8/res 2, bal 30000/res 0       | 8 -> 8   | 30000 -> 30000
+
